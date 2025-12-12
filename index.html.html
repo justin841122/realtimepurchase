@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>充值提現實時監控（兩軸；完整金額顯示＋本時段最高在線＋副Y軸自動調整）</title>
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet"/>
+<style>
+  .grid { display: grid; }
+  .grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .gap-4 { gap: 1rem; }
+  .mb-6 { margin-bottom: 1.5rem; }
+  .p-6 { padding: 1.5rem; }
+  .bg-green-500 { background-color: #10b981; }
+  .bg-blue-600 { background-color: #2563eb; }
+  .bg-red-500 { background-color: #ef4444; }
+  .bg-purple-500 { background-color: #8b5cf6; }
+  .bg-yellow-500 { background-color: #eab308; }
+  .text-white { color: #ffffff; }
+  .rounded-lg { border-radius: 0.5rem; }
+  .shadow { box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06); }
+  .text-center { text-align: center; }
+  .text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+  .font-bold { font-weight: 700; }
+  .mt-1 { margin-top: 0.25rem; }
+  .bg-gray-100 { background-color: #f3f4f6; }
+  .text-2xl { font-size: 1.5rem; line-height: 2rem; }
+  .text-gray-800 { color: #1f2937; }
+  .text-gray-600 { color: #4b5563; }
+  .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+  .flex { display: flex; }
+  .items-center { align-items: center; }
+  .flex-wrap { flex-wrap: wrap; }
+  .bg-white { background-color: #ffffff; }
+  .space-x-2 > :not([hidden]) ~ :not([hidden]) { margin-left: 0.5rem; }
+  .text-gray-700 { color: #374151; }
+  .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+  .border { border-width: 1px; border-color: #d1d5db; }
+  .rounded { border-radius: 0.25rem; }
+  .ml-2 { margin-left: 0.5rem; }
+  .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+  .bg-blue-100 { background-color: #dbeafe; }
+  .text-blue-800 { color: #1e40af; }
+  .hover\:bg-blue-200:hover { background-color: #bfdbfe; }
+  .bg-gray-200 { background-color: #e5e7eb; }
+  .hover\:bg-gray-300:hover { background-color: #d1d5db; }
+  .flex-1 { flex: 1 1 0%; }
+  .justify-end { justify-content: flex-end; }
+  .relative { position: relative; }
+  .absolute { position: absolute; }
+  .inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
+  .w-full { width: 100%; }
+  .h-full { height: 100%; }
+  .text-gray-500 { color: #6b7280; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+</head>
+<body class="bg-gray-100 p-6">
+  <header class="mb-4">
+    <h1 class="text-2xl font-bold text-gray-800">充值提現實時監控</h1>
+    <p class="text-gray-600 text-sm">兩軸：金額（左）／次數＆在線人數（右）；卡片顯示本時段最高即時在線人數；副Y軸會隨圖例篩選自動調整；金額顯示完整數值</p>
+  </header>
+
+  <!-- 篩選列 -->
+  <section class="flex items-center flex-wrap mb-6 p-4 bg-white rounded-lg shadow gap-4">
+    <div class="flex items-center space-x-2">
+      <label class="text-sm text-gray-700" for="datePicker">選擇日期：</label>
+      <input class="px-2 py-1 border rounded text-sm" id="datePicker" type="date"/>
+    </div>
+    <div class="flex items-center space-x-2">
+      <label class="text-sm text-gray-700" for="timePicker">選擇時段：</label>
+      <select class="px-2 py-1 border rounded text-sm" id="timePicker"></select>
+    </div>
+    <div class="flex items-center">
+      <button class="ml-2 px-3 py-1 bg-gray-200 text-gray-800 rounded text-sm hover:bg-gray-300" id="returnNow">返回當前時間</button>
+      <button class="ml-2 px-3 py-1 bg-blue-100 text-blue-800 rounded text-sm hover:bg-blue-200" id="refreshNow">刷新頁面</button>
+    </div>
+    <div class="flex-1 flex justify-end items-center space-x-4 text-sm text-gray-700"></div>
+    <div class="hidden"><span id="dataTime"></span></div>
+  </section>
+
+  <!-- KPI 卡片 -->
+  <section class="grid grid-cols-5 gap-4 mb-6">
+    <div class="p-6 bg-green-500 text-white rounded-lg shadow text-center">
+      <div class="text-lg font-bold" id="sumRechargeAmount">¥0.00</div>
+      <div class="mt-1">充值總額</div>
+    </div>
+    <div class="p-6 bg-blue-600 text-white rounded-lg shadow text-center">
+      <div class="text-lg font-bold" id="sumRechargeCount">0</div>
+      <div class="mt-1">充值次數</div>
+    </div>
+    <div class="p-6 bg-red-500 text-white rounded-lg shadow text-center">
+      <div class="text-lg font-bold" id="sumWithdrawAmount">¥0.00</div>
+      <div class="mt-1">提現總額</div>
+    </div>
+    <div class="p-6 bg-purple-500 text-white rounded-lg shadow text-center">
+      <div class="text-lg font-bold" id="sumWithdrawCount">0</div>
+      <div class="mt-1">提現次數</div>
+    </div>
+    <div class="p-6 bg-yellow-500 text-white rounded-lg shadow text-center">
+      <div class="text-lg font-bold" id="currentOnline">0</div>
+      <div class="mt-1">本時段最高即時在線人數</div>
+    </div>
+  </section>
+
+  <!-- 圖表 -->
+  <section class="bg-white p-4 rounded-lg shadow">
+    <h2 class="text-xl font-semibold mb-4">綜合數據趨勢（兩軸，自動調整副Y軸）</h2>
+    <div class="relative" style="height:60vh;">
+      <canvas class="absolute inset-0 w-full h-full" id="trendChart"></canvas>
+    </div>
+    <div class="mt-4 text-center text-gray-500 text-sm">點擊圖例可篩選，副Y軸會依可見數列自動縮放</div>
+  </section>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const dataTimeEl = document.getElementById('dataTime');
+  let chart;
+
+  function populateTimeSlots() {
+    const select = document.getElementById('timePicker');
+    for (let h = 0; h < 24; h++) {
+      const hourStr = h.toString().padStart(2, '0');
+      const label = `${hourStr}:00 ~ ${hourStr}:59`;
+      const option = document.createElement('option');
+      option.value = hourStr;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    const now = new Date();
+    select.value = now.getHours().toString().padStart(2, '0');
+  }
+
+  function setDefaultDate() {
+    const dateInput = document.getElementById('datePicker');
+    const today = new Date().toISOString().split('T')[0];
+    dateInput.value = today;
+  }
+
+  // 生成假資料（在線 2000~3000；充值次數 70~150；提現次數 30~70）
+  function generateData() {
+    const labels = [], dAmt = [], dCnt = [], wAmt = [], wCnt = [], onl = [];
+    const selectedDate = new Date(document.getElementById('datePicker').value);
+    const selectedHour = parseInt(document.getElementById('timePicker').value, 10);
+    const targetHour = new Date(selectedDate);
+    targetHour.setHours(selectedHour, 0, 0, 0);
+    const now = new Date();
+
+    for (let m = 0; m < 60; m++) {
+      const dt = new Date(targetHour.getTime() + m * 60000);
+      labels.push(dt.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }));
+
+      if (dt.getTime() > now.getTime()) {
+        dAmt.push('0.00'); dCnt.push(0); wAmt.push('0.00'); wCnt.push(0); onl.push(0);
+      } else {
+        dAmt.push((Math.random() * 5000 + 1000).toFixed(2));
+        dCnt.push(Math.floor(Math.random() * (150 - 70 + 1)) + 70);   // 70~150
+        wAmt.push((Math.random() * 3000 + 500).toFixed(2));
+        wCnt.push(Math.floor(Math.random() * (70 - 30 + 1)) + 30);    // 30~70
+        onl.push(Math.floor(Math.random() * (3000 - 2000 + 1)) + 2000); // 2000~3000
+      }
+    }
+
+    const endHour = new Date(targetHour.getTime() + 59 * 60000);
+    dataTimeEl.textContent = `${targetHour.getHours().toString().padStart(2,'0')}:00 - ${endHour.getHours().toString().padStart(2,'0')}:59`;
+
+    return { labels, dAmt, dCnt, wAmt, wCnt, onl };
+  }
+
+  // 依目前可見 yCount 數列重算建議上限
+  function recomputeYCountSuggestedMax(ci) {
+    let visible = [];
+    ci.data.datasets.forEach((ds, i) => {
+      const meta = ci.getDatasetMeta(i);
+      if (!meta.hidden && ds.yAxisID === 'yCount') {
+        visible = visible.concat(ds.data.map(v => parseFloat(v) || 0));
+      }
+    });
+    const maxVal = visible.length ? Math.max(...visible) : 10;
+    return Math.ceil(maxVal * 1.1);
+  }
+
+  function initChart(data) {
+    const ctx = document.getElementById('trendChart').getContext('2d');
+    chart = new Chart(ctx, {
+      data: {
+        labels: data.labels,
+        datasets: [
+          { type: 'bar', label: '充值金額', data: data.dAmt, backgroundColor: 'rgba(16,185,129,0.6)', yAxisID: 'yAmount' },
+          { type: 'bar', label: '提現金額', data: data.wAmt, backgroundColor: 'rgba(245,158,11,0.6)', yAxisID: 'yAmount' },
+          { type: 'line', label: '充值次數', data: data.dCnt, borderColor: 'rgba(59,130,246,1)', borderWidth: 3, fill: false, tension: 0, yAxisID: 'yCount' },
+          { type: 'line', label: '提現次數', data: data.wCnt, borderColor: 'rgba(139,92,246,1)', borderWidth: 3, fill: false, tension: 0, yAxisID: 'yCount' },
+          { type: 'line', label: '即時在線人數', data: data.onl, borderColor: 'rgba(234,179,8,1)', borderWidth: 3, fill: false, tension: 0.2, yAxisID: 'yCount' }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            onClick: (e, legendItem, legend) => {
+              const index = legendItem.datasetIndex;
+              const ci = legend.chart;
+              const meta = ci.getDatasetMeta(index);
+              meta.hidden = meta.hidden === null ? !ci.data.datasets[index].hidden : null;
+              ci.options.scales.yCount.suggestedMax = recomputeYCountSuggestedMax(ci);
+              ci.update();
+            }
+          }
+        },
+        scales: {
+          yAmount: {
+            type: 'linear',
+            position: 'left',
+            beginAtZero: true,
+            title: { display: true, text: '金額 (¥)' }
+          },
+          yCount: {
+            type: 'linear',
+            position: 'right',
+            beginAtZero: true,
+            grid: { drawOnChartArea: false },
+            title: { display: true, text: '次數 / 在線人數' },
+            suggestedMax: 100,
+            ticks: { callback: (value) => value.toLocaleString('zh-TW') }
+          }
+        }
+      }
+    });
+    chart.options.scales.yCount.suggestedMax = recomputeYCountSuggestedMax(chart);
+    chart.update();
+  }
+
+  function updateCardsAndChart(data) {
+    const rechargeAmtTotal = data.dAmt.reduce((s,v)=>s+parseFloat(v),0);
+    const withdrawAmtTotal = data.wAmt.reduce((s,v)=>s+parseFloat(v),0);
+    document.getElementById('sumRechargeAmount').textContent = '¥' + rechargeAmtTotal.toLocaleString('zh-TW', { minimumFractionDigits: 2 });
+    document.getElementById('sumRechargeCount').textContent = data.dCnt.reduce((s,v)=>s+v,0);
+    document.getElementById('sumWithdrawAmount').textContent = '¥' + withdrawAmtTotal.toLocaleString('zh-TW', { minimumFractionDigits: 2 });
+    document.getElementById('sumWithdrawCount').textContent = data.wCnt.reduce((s,v)=>s+v,0);
+
+    const maxOnline = data.onl.reduce((mx, v) => Math.max(mx, v), 0);
+    document.getElementById('currentOnline').textContent = maxOnline.toLocaleString('zh-TW');
+
+    chart.data.labels = data.labels;
+    chart.data.datasets[0].data = data.dAmt;
+    chart.data.datasets[1].data = data.wAmt;
+    chart.data.datasets[2].data = data.dCnt;
+    chart.data.datasets[3].data = data.wCnt;
+    chart.data.datasets[4].data = data.onl;
+
+    chart.options.scales.yCount.suggestedMax = recomputeYCountSuggestedMax(chart);
+    chart.update();
+  }
+
+  function isCurrentDateTime() {
+    const now = new Date();
+    const currentDate = now.toISOString().split('T')[0];
+    const currentHour = now.getHours().toString().padStart(2, '0');
+    const selectedDate = document.getElementById('datePicker').value;
+    const selectedHour = document.getElementById('timePicker').value.padStart(2, '0');
+    return selectedDate === currentDate && selectedHour === currentHour;
+  }
+
+  document.getElementById('returnNow').addEventListener('click', () => {
+    const now = new Date();
+    const currentDate = now.toISOString().split('T')[0];
+    const currentHour = now.getHours().toString().padStart(2, '0');
+    if (!isCurrentDateTime()) {
+      document.getElementById('datePicker').value = currentDate;
+      document.getElementById('timePicker').value = currentHour;
+      const data = generateData();
+      updateCardsAndChart(data);
+    }
+  });
+
+  document.getElementById('refreshNow').addEventListener('click', () => {
+    if (isCurrentDateTime()) {
+      const data = generateData();
+      updateCardsAndChart(data);
+    }
+  });
+
+  document.getElementById('datePicker').addEventListener('change', () => {
+    const data = generateData();
+    updateCardsAndChart(data);
+  });
+
+  document.getElementById('timePicker').addEventListener('change', () => {
+    const data = generateData();
+    updateCardsAndChart(data);
+  });
+
+  function init() {
+    populateTimeSlots();
+    setDefaultDate();
+    const initData = generateData();
+    initChart(initData);
+    updateCardsAndChart(initData);
+  }
+  init();
+});
+</script>
+</body>
+</html>
